@@ -2,7 +2,7 @@
 const $ = (selector) => document.querySelector(selector);
 
 const API_BASE_URL =
-    'http://localhost:8081';
+    'https://nr-academy-leave-tracking.onrender.com';
 
 // Common API function
 const api = async (url, opt = {}) => {
