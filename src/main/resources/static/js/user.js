@@ -151,6 +151,9 @@ async function init() {
         $("#leaveApplyFrom").value = today();
         $("#leaveApplyTo").value = today();
 
+        // Description is compulsory for every leave reason
+        $("#leaveDescription").required = true;
+
         await loadDashboard();
         await loadHolidays();
 
@@ -167,12 +170,10 @@ async function loadDashboard() {
     try {
         const d = await api("/api/user/dashboard");
 
-        // Leave Summary
         $("#uApproved").textContent = d.approvedDays;
         $("#uPending").textContent = d.pendingRequests;
         $("#uRejected").textContent = d.rejectedRequests;
 
-        // Monthly Attendance
         const attendance = d.monthlyAttendance;
 
         if (attendance) {
@@ -192,13 +193,11 @@ async function loadDashboard() {
                 `${attendance.holidayDays} days`;
         }
 
-        // Leave Summary Ring
         $("#ringApproved").textContent = d.approvedDays;
         $("#ringA").textContent = d.approvedDays;
         $("#ringP").textContent = d.pendingRequests;
         $("#ringR").textContent = d.rejectedRequests;
 
-        // Recent Leave History
         $("#recentUserLeaves").innerHTML =
             (d.recentLeaves || [])
                 .map(
@@ -219,7 +218,6 @@ async function loadDashboard() {
                 .join("") ||
             emptyRow(5, "No leave history");
 
-        // Leave Trend Chart
         renderBars("#userLeaveChart", d.leaveTrend || []);
 
     } catch (e) {
@@ -312,10 +310,7 @@ async function loadMyLeaves() {
                 `
                 )
                 .join("") ||
-            emptyRow(
-                6,
-                "No matching leave records"
-            );
+            emptyRow(6, "No matching leave records");
 
     } catch (e) {
         toast(e.message, "error");
@@ -356,11 +351,8 @@ async function loadHolidays() {
 async function loadProfile() {
     try {
         const d = await api("/api/auth/me");
-
         const e = d.employee;
-
-        const emp =
-            await api("/api/user/profile");
+        const emp = await api("/api/user/profile");
 
         $("#profileCard").innerHTML = `
             <div
@@ -373,7 +365,6 @@ async function loadProfile() {
 
                 <div>
                     <h2>${esc(e.name)}</h2>
-
                     <p>
                         ${esc(e.employeeId)}
                         ·
@@ -383,7 +374,6 @@ async function loadProfile() {
             </div>
 
             <div class="profile-grid">
-
                 <div>
                     <small>Employee ID</small>
                     <b>${esc(emp.employeeId)}</b>
@@ -406,9 +396,7 @@ async function loadProfile() {
 
                 <div>
                     <small>Additional Phone</small>
-                    <b>
-                        ${esc(emp.additionalPhone || "-")}
-                    </b>
+                    <b>${esc(emp.additionalPhone || "-")}</b>
                 </div>
 
                 <div>
@@ -430,7 +418,6 @@ async function loadProfile() {
                     <small>Address</small>
                     <b>${esc(emp.address || "-")}</b>
                 </div>
-
             </div>
         `;
 
@@ -448,8 +435,7 @@ async function calculateDays() {
     const t = $("#leaveApplyTo").value;
 
     if (!f || !t) {
-        $("#calculatedDays").textContent =
-            "0 working days";
+        $("#calculatedDays").textContent = "0 working days";
         return;
     }
 
@@ -475,11 +461,8 @@ async function calculateDays() {
     }
 }
 
-$("#leaveApplyFrom").onchange =
-    calculateDays;
-
-$("#leaveApplyTo").onchange =
-    calculateDays;
+$("#leaveApplyFrom").onchange = calculateDays;
+$("#leaveApplyTo").onchange = calculateDays;
 
 /* =========================
    Clear Leave Form
@@ -491,31 +474,30 @@ $("#clearLeave").onclick = () => {
     $("#leaveApplyFrom").value = today();
     $("#leaveApplyTo").value = today();
 
+    // Keep description compulsory after clearing
+    $("#leaveDescription").required = true;
+    $("#leaveDescription").placeholder =
+        "Enter your leave reason...";
+
     calculateDays();
 };
 
 /* =========================
-   Other Leave Remark Validation
+   Description Validation
 ========================= */
 
+// Description is compulsory for ALL leave reasons
 $("#leaveReason").onchange = () => {
+    const description = $("#leaveDescription");
 
-    const reason =
-        $("#leaveReason").value.trim().toLowerCase();
-
-    const description =
-        $("#leaveDescription");
-
-    if (reason === "other") {
-        description.required = true;
-        description.placeholder =
-            "Please enter your remark...";
-    } else {
-        description.required = false;
-        description.placeholder =
-            "Optional details...";
-    }
+    description.required = true;
+    description.placeholder =
+        "Enter your leave reason...";
 };
+
+/* =========================
+   Submit Leave
+========================= */
 
 /* =========================
    Submit Leave
@@ -524,31 +506,43 @@ $("#leaveReason").onchange = () => {
 $("#leaveForm").onsubmit = async e => {
     e.preventDefault();
 
-    const reason =
-        $("#leaveReason").value.trim();
+    // Check all HTML required fields
+    if (!e.target.reportValidity()) {
+        return;
+    }
 
-    const description =
-        $("#leaveDescription").value.trim();
+    const reason = $("#leaveReason").value.trim();
+    const description = $("#leaveDescription").value.trim();
 
-    if (
-        reason.toLowerCase() === "other" &&
-        !description
-    ) {
+    // Description is compulsory
+    if (!description) {
         toast(
-            "Please enter a remark for Other leave",
+            "Please enter Description / Additional Reason",
             "error"
         );
 
         $("#leaveDescription").focus();
+        return;
+    }
 
+    const fromDate = $("#leaveApplyFrom").value;
+    const toDate = $("#leaveApplyTo").value;
+
+    if (!fromDate || !toDate || !reason) {
+        toast("Please fill all required fields", "error");
+        return;
+    }
+
+    if (fromDate > toDate) {
+        toast("From Date cannot be after To Date", "error");
         return;
     }
 
     const data = {
-        fromDate: $("#leaveApplyFrom").value,
-        toDate: $("#leaveApplyTo").value,
-        reason: reason,
-        description: description
+        fromDate,
+        toDate,
+        reason,
+        description
     };
 
     try {
@@ -569,23 +563,17 @@ $("#leaveForm").onsubmit = async e => {
         $("#leaveApplyFrom").value = today();
         $("#leaveApplyTo").value = today();
 
-        $("#calculatedDays").textContent =
-            "0 working days";
+        $("#calculatedDays").textContent = "0 working days";
 
-        $("#leaveDescription").required = false;
-
+        $("#leaveDescription").required = true;
         $("#leaveDescription").placeholder =
-            "Optional details...";
+            "Enter your leave reason...";
 
         await loadDashboard();
-
         showPage("myLeaves");
 
     } catch (err) {
-        toast(
-            err.message,
-            "error"
-        );
+        toast(err.message, "error");
     }
 };
 
@@ -593,11 +581,8 @@ $("#leaveForm").onsubmit = async e => {
    Leave Filters
 ========================= */
 
-$("#refreshMyLeaves").onclick =
-    loadMyLeaves;
-
-$("#myStatus").onchange =
-    loadMyLeaves;
+$("#refreshMyLeaves").onclick = loadMyLeaves;
+$("#myStatus").onchange = loadMyLeaves;
 
 /* =========================
    Search
@@ -669,38 +654,33 @@ function esc(v) {
    Change Password
 ========================= */
 
-$("#changePasswordForm").onsubmit =
-    async e => {
-        e.preventDefault();
+$("#changePasswordForm").onsubmit = async e => {
+    e.preventDefault();
 
-        const data =
-            Object.fromEntries(
-                new FormData(e.target)
-            );
+    const data = Object.fromEntries(
+        new FormData(e.target)
+    );
 
-        try {
-            await api(
-                "/api/user/change-password",
-                {
-                    method: "PUT",
-                    body: JSON.stringify(data)
-                }
-            );
+    try {
+        await api(
+            "/api/user/change-password",
+            {
+                method: "PUT",
+                body: JSON.stringify(data)
+            }
+        );
 
-            toast(
-                "Password updated successfully",
-                "success"
-            );
+        toast(
+            "Password updated successfully",
+            "success"
+        );
 
-            e.target.reset();
+        e.target.reset();
 
-        } catch (err) {
-            toast(
-                err.message,
-                "error"
-            );
-        }
-    };
+    } catch (err) {
+        toast(err.message, "error");
+    }
+};
 
 /* =========================
    Start Application
