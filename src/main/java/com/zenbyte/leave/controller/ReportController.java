@@ -23,10 +23,15 @@ public class ReportController {
     private final EmployeeService es;
     private final LeaveService ls;
 
-    public ReportController(EmployeeService es, LeaveService ls) {
+    public ReportController(
+            EmployeeService es,
+            LeaveService ls) {
+
         this.es = es;
         this.ls = ls;
     }
+
+    // Existing leave summary
 
     @GetMapping("/leave-summary")
     public List<Map<String, Object>> summary(
@@ -38,7 +43,8 @@ public class ReportController {
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
             LocalDate to,
 
-            @RequestParam(required = false) String search) {
+            @RequestParam(required = false)
+            String search) {
 
         List<Employee> em = es.list(search);
 
@@ -59,6 +65,8 @@ public class ReportController {
         }).toList();
     }
 
+    // NEW FAST EMPLOYEE REPORT
+
     @GetMapping("/employee-report")
     public List<Map<String, Object>> employeeReport(
             @RequestParam
@@ -69,24 +77,14 @@ public class ReportController {
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
             LocalDate to,
 
-            @RequestParam(required = false) String search) {
+            @RequestParam(required = false)
+            String search) {
 
         if (to.isBefore(from)) {
             throw new ApiException("Invalid date range");
         }
 
-        return es.list(search).stream().map(e -> {
-
-            Map<String, Object> m = new LinkedHashMap<>();
-
-            m.put("employeeId", e.getEmployeeId());
-            m.put("name", e.getName());
-            m.put("department", e.getDepartment());
-
-            m.putAll(ls.employeeReport(e.getId(), from, to));
-
-            return m;
-
-        }).toList();
+        return ls.fastEmployeeReport(
+                es.list(search), from, to);
     }
 }

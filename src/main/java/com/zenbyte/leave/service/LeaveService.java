@@ -3,6 +3,7 @@ package com.zenbyte.leave.service;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -218,7 +219,7 @@ public class LeaveService {
                         LinkedHashMap::new));
     }
 
-    // NEW EMPLOYEE REPORT LOGIC
+    // Existing employee report logic
 
     @Transactional(readOnly = true)
     public Map<String, Object> employeeReport(
@@ -272,7 +273,6 @@ public class LeaveService {
                 .filter(workingDates::contains)
                 .forEach(absentDates::add);
 
-        // Remove absence dates having a valid leave application
         absentDates.removeAll(appliedDates);
 
         DateTimeFormatter formatter =
@@ -287,6 +287,120 @@ public class LeaveService {
         result.put("ourLeaveDays", approvedDates.size());
         result.put("notApplyCount", absentDates.size());
         result.put("dates", dates);
+
+        return result;
+    }
+
+    // NEW OPTIMIZED REPORT LOGIC
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> fastEmployeeReport(
+            List<Employee> employees,
+            LocalDate from,
+            LocalDate to) {
+
+        if (to.isBefore(from)) {
+            throw new ApiException("Invalid date range");
+        }
+
+        List<Map<String, Object>> result = new ArrayList<>();
+
+        if (employees.isEmpty()) {
+            return result;
+        }
+
+        // Calculate working dates only once
+
+        Set<LocalDate> workingDates =
+                new HashSet<>(calc.workingDates(from, to));
+
+        // Fetch all leave records together
+
+        Map<Long, List<LeaveRequest>> leaveMap =
+                lr.findOverlapping(from, to)
+                        .stream()
+                        .filter(l ->
+                                l.getStatus() != LeaveStatus.REJECTED)
+                        .collect(Collectors.groupingBy(
+                                l -> l.getEmployee().getId()));
+
+        // Fetch all attendance records together
+
+        Map<Long, List<Attendance>> attendanceMap =
+                ar.findByAttendanceDateBetween(from, to)
+                        .stream()
+                        .filter(a ->
+                                a.getStatus() == AttendanceStatus.ABSENT)
+                        .collect(Collectors.groupingBy(
+                                a -> a.getEmployee().getId()));
+
+        DateTimeFormatter formatter =
+                DateTimeFormatter.ofPattern("dd-MM-yyyy");
+
+        // Calculate employee-wise report
+
+        for (Employee e : employees) {
+
+            Set<LocalDate> appliedDates = new HashSet<>();
+            Set<LocalDate> approvedDates = new HashSet<>();
+            Set<LocalDate> absentDates = new TreeSet<>();
+
+            List<LeaveRequest> leaves =
+                    leaveMap.getOrDefault(e.getId(), List.of());
+
+            for (LeaveRequest leave : leaves) {
+
+                LocalDate start =
+                        max(from, leave.getFromDate());
+
+                LocalDate end =
+                        min(to, leave.getToDate());
+
+                for (LocalDate date : workingDates) {
+
+                    if (!date.isBefore(start)
+                            && !date.isAfter(end)) {
+
+                        appliedDates.add(date);
+
+                        if (leave.getStatus() == LeaveStatus.APPROVED) {
+                            approvedDates.add(date);
+                        }
+                    }
+                }
+            }
+
+            List<Attendance> attendance =
+                    attendanceMap.getOrDefault(
+                            e.getId(), List.of());
+
+            for (Attendance a : attendance) {
+
+                if (workingDates.contains(a.getAttendanceDate())) {
+
+                    absentDates.add(a.getAttendanceDate());
+                }
+            }
+
+            // Remove absence dates with valid leave applications
+
+            absentDates.removeAll(appliedDates);
+
+            String dates = absentDates.stream()
+                    .map(date -> date.format(formatter))
+                    .collect(Collectors.joining(", "));
+
+            Map<String, Object> row = new LinkedHashMap<>();
+
+            row.put("employeeId", e.getEmployeeId());
+            row.put("name", e.getName());
+            row.put("department", e.getDepartment());
+            row.put("ourLeaveDays", approvedDates.size());
+            row.put("notApplyCount", absentDates.size());
+            row.put("dates", dates);
+
+            result.add(row);
+        }
 
         return result;
     }
