@@ -845,43 +845,225 @@ function openUser(u = null) {
     };
 }
 
-async function runReport() {
+function downloadExcel(rows, from) {
+
+
+
+    if (typeof XLSX === 'undefined') {
+
+        throw new Error('Excel library not loaded');
+
+    }
+
+
+
+    const data = rows.map(r => ({
+
+        "Employee ID": r.employeeId,
+
+        "Name": r.name,
+
+        "Department": r.department || "",
+
+        "Availed leave": Number(r.ourLeaveDays || 0),
+
+        "Not Apply Count": Number(r.notApplyCount || 0),
+
+        "Date": r.dates || ""
+
+    }));
+
+
+
+    const ws = XLSX.utils.json_to_sheet(data);
+
+
+
+    ws["!cols"] = [
+
+        { wch: 15 },
+
+        { wch: 25 },
+
+        { wch: 20 },
+
+        { wch: 18 },
+
+        { wch: 18 },
+
+        { wch: 65 }
+
+    ];
+
+
+
+    ws["!autofilter"] = {
+
+        ref: ws["!ref"]
+
+    };
+
+
+
+    const wb = XLSX.utils.book_new();
+
+
+
+    XLSX.utils.book_append_sheet(
+
+        wb,
+
+        ws,
+
+        "Leave Report"
+
+    );
+
+
+
+    const month = new Date(from + "T00:00:00")
+
+        .toLocaleString("en-US", {
+
+            month: "short"
+
+        });
+
+
+
+    XLSX.writeFile(wb, `${month} Leave Report.xlsx`);
+
+}
+
+
+
+
+
+async function runReport(download = false) {
+
+
+
     const f = $('#reportFrom').value ||
-        new Date(
-            new Date().getFullYear(),
-            new Date().getMonth(),
-            1
-        ).toISOString().slice(0, 10);
+
+        today().slice(0, 7) + '-01';
+
+
 
     const t = $('#reportTo').value || today();
 
+
+
     $('#reportFrom').value = f;
+
     $('#reportTo').value = t;
 
+
+
+    if (f > t) {
+
+        toast('Invalid date range', 'error');
+
+        return;
+
+    }
+
+
+
     try {
+
+
+
         const rows = await api(
-            `/api/admin/reports/leave-summary?from=${f}&to=${t}&search=${encodeURIComponent($('#reportSearch').value || '')}`
+
+            `/api/admin/reports/employee-report?from=${f}&to=${t}&search=${encodeURIComponent($('#reportSearch').value || '')}`
+
         );
 
+
+
         $('#reportTable').innerHTML = rows.map(r => `
+
             <tr>
+
                 <td>${esc(r.employeeId)}</td>
+
                 <td>${esc(r.name)}</td>
+
                 <td>${esc(r.department || '-')}</td>
-                <td><b>${r.leaveDays}</b></td>
+
+                <td><b>${Number(r.ourLeaveDays || 0)}</b></td>
+
+                <td><b>${Number(r.notApplyCount || 0)}</b></td>
+
+                <td>${esc(r.dates || '')}</td>
+
             </tr>
-        `).join('') || emptyRow(4, 'No results');
+
+        `).join('') || emptyRow(6, 'No results');
+
+
 
         $('#reportEmployees').textContent = rows.length;
 
+
+
         $('#reportDays').textContent = rows.reduce(
-            (s, r) => s + r.leaveDays,
+
+            (s, r) => s + Number(r.ourLeaveDays || 0),
+
             0
+
         );
+
+
+
+        $('#reportNotApply').textContent = rows.reduce(
+
+            (s, r) => s + Number(r.notApplyCount || 0),
+
+            0
+
+        );
+
+
+
+        if (download === true) {
+
+
+
+            if (rows.length === 0) {
+
+                toast('No employee records found', 'error');
+
+                return;
+
+            }
+
+
+
+            downloadExcel(rows, f);
+
+
+
+            toast('Excel report generated successfully');
+
+        }
+
+
+
     } catch (e) {
+
+
+
         toast(e.message, 'error');
+
+
+
     }
+
 }
+
+
 
 function openModal(html) {
     $('#modalContent').innerHTML = html;
@@ -951,7 +1133,7 @@ $('#leavePreset').onchange = () => {
 };
 
 $('#refreshRequests').onclick = loadRequests;
-$('#runReport').onclick = runReport;
+$('#runReport').onclick = () => runReport(true);
 
 $('#dashEmployeeSearch').oninput = () =>
     renderEmployees(

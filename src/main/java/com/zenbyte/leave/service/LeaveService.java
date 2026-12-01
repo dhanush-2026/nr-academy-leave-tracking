@@ -1,13 +1,14 @@
-
 package com.zenbyte.leave.service;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
@@ -38,6 +39,7 @@ public class LeaveService {
             EmployeeRepository er,
             AttendanceRepository ar,
             LeaveCalculationService calc) {
+
         this.lr = lr;
         this.er = er;
         this.ar = ar;
@@ -62,8 +64,10 @@ public class LeaveService {
         l.setEmployee(e);
         l.setFromDate(r.fromDate());
         l.setToDate(r.toDate());
+
         l.setLeaveDays(
                 calc.countWorkingDays(r.fromDate(), r.toDate()));
+
         l.setReason(r.reason());
         l.setDescription(r.description());
         l.setStatus(LeaveStatus.PENDING);
@@ -116,7 +120,6 @@ public class LeaveService {
                     "Action must be APPROVED or REJECTED");
         }
 
-        // Already processed leave-ai duplicate-ah action panna avoid pannum
         if (l.getStatus() != LeaveStatus.PENDING) {
             throw new ApiException(
                     "This leave request has already been processed");
@@ -142,7 +145,6 @@ public class LeaveService {
 
         while (!date.isAfter(endDate)) {
 
-            // Sundays and holidays working date list-la irukkaadhu
             if (calc.workingDates(date, date).contains(date)) {
 
                 Attendance a = ar
@@ -214,6 +216,79 @@ public class LeaveService {
                                 e.getId(), from, to),
                         (a, b) -> a,
                         LinkedHashMap::new));
+    }
+
+    // NEW EMPLOYEE REPORT LOGIC
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> employeeReport(
+            Long employeeId,
+            LocalDate from,
+            LocalDate to) {
+
+        if (to.isBefore(from)) {
+            throw new ApiException("Invalid date range");
+        }
+
+        Set<LocalDate> workingDates =
+                new HashSet<>(calc.workingDates(from, to));
+
+        Set<LocalDate> appliedDates = new HashSet<>();
+        Set<LocalDate> approvedDates = new HashSet<>();
+        Set<LocalDate> absentDates = new TreeSet<>();
+
+        List<LeaveRequest> leaves =
+                lr.findForEmployee(employeeId, from, to);
+
+        for (LeaveRequest leave : leaves) {
+
+            if (leave.getStatus() == LeaveStatus.REJECTED) {
+                continue;
+            }
+
+            LocalDate start = max(from, leave.getFromDate());
+            LocalDate end = min(to, leave.getToDate());
+
+            for (LocalDate date : workingDates) {
+
+                if (!date.isBefore(start)
+                        && !date.isAfter(end)) {
+
+                    appliedDates.add(date);
+
+                    if (leave.getStatus() == LeaveStatus.APPROVED) {
+                        approvedDates.add(date);
+                    }
+                }
+            }
+        }
+
+        ar.findByEmployeeIdAndAttendanceDateBetween(
+                employeeId, from, to)
+                .stream()
+                .filter(a ->
+                        a.getStatus() == AttendanceStatus.ABSENT)
+                .map(Attendance::getAttendanceDate)
+                .filter(workingDates::contains)
+                .forEach(absentDates::add);
+
+        // Remove absence dates having a valid leave application
+        absentDates.removeAll(appliedDates);
+
+        DateTimeFormatter formatter =
+                DateTimeFormatter.ofPattern("dd-MM-yyyy");
+
+        String dates = absentDates.stream()
+                .map(date -> date.format(formatter))
+                .collect(Collectors.joining(", "));
+
+        Map<String, Object> result = new LinkedHashMap<>();
+
+        result.put("ourLeaveDays", approvedDates.size());
+        result.put("notApplyCount", absentDates.size());
+        result.put("dates", dates);
+
+        return result;
     }
 
     private LocalDate max(LocalDate a, LocalDate b) {
